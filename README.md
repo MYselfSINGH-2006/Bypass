@@ -1,71 +1,32 @@
 # MYself_SINGH Link Resolver
 
-An independently written, configurable link-resolution API and Telegram customer bot.
+Branded rebuild of the supplied Exodus-link project. The original resolver flow, external resolver integrations (DZHQ, Nick and Alex), API routes, redirects, admin panel, bot commands, buttons, referral/API-key system, logs and account-management logic are retained. Branding and setup handling are updated.
 
-## Features
-- Flask API: `GET/POST /bypass`
-- Health/status endpoint: `/health` and `/status`
-- Admin dashboard: `/admin`
-- API key issue/revoke endpoints in the dashboard API
-- SQLite request history and usage tracking
-- Configurable external resolver adapters (multiple providers)
-- Parallel race, sequential fallback and random-batch provider selection
-- Optional Telegram bot with referral rewards, force-join channels and API-key screens
-- Black/emerald MYself_SINGH branding
-- Secrets are loaded from `.env` / environment variables, not hardcoded
+## Setup — two required values
 
-## Important setup
-1. Install Python 3.10+.
-2. Copy `.env.example` to `.env`.
-3. Set a strong `ADMIN_PASSWORD` and a separate `ADMIN_API_TOKEN`.
-4. Set `EXTERNAL_RESOLVER_URL` to an API you own or are authorized to use.
-5. Install dependencies: `pip install -r requirements.txt`
-6. Start API/dashboard: `python main.py`
-7. Optional Telegram bot in another process: `python botsys.py`
+1. Copy `.env.example` to `.env`.
+2. Set `BOT_TOKEN` to your Telegram bot token.
+3. Set `ADMIN_ID` to your numeric Telegram user ID.
+4. Install and run:
 
-## API
-`GET /bypass?link=https://example.com/short`
-
-Optional authentication:
-- `API_KEY_REQUIRED=true`
-- Send `X-API-Key: MSR-...` or `?key=MSR-...`
-
-Example response:
-```json
-{
-  "status": true,
-  "original": "https://short.example/abc",
-  "url": "https://destination.example/file",
-  "links": {
-    "original": "https://short.example/abc",
-    "bypassed": "https://destination.example/file"
-  },
-  "source": "external_api",
-  "duration_ms": 842
-}
+```bash
+pip install -r requirements.txt
+python main.py
 ```
 
-## Admin
-Open `/admin`, sign in with `ADMIN_PASSWORD`. The dashboard supports resolver mode selection and API-key creation. Protect the dashboard behind HTTPS and a private deployment where possible.
+The web admin-panel password is generated automatically at startup and printed in the startup log. Save it privately. No third setup value is required.
 
-## Telegram bot
-Set `TELEGRAM_BOT_TOKEN` and `TELEGRAM_ADMIN_IDS`. Add required channels with:
-`/addchannel CHAT_ID | Channel title | https://t.me/channel`
+## Render
 
-The bot must be an administrator in required channels to verify membership.
+The project includes `render.yaml`. Create a Render Web Service from this project and provide `BOT_TOKEN` and `ADMIN_ID`. Render's public URL is detected automatically.
 
-## Resolver adapters
-This rebuild intentionally does not embed or impersonate the third-party DZHQ, Nick or Alex services. Add only resolver endpoints/accounts you control or are explicitly permitted to automate. The built-in HTTP adapters expect a JSON response with a URL field such as `url`, `bypassed`, `result`, or `link`.
+## Telegram user-account session fields
 
-## Deployment
-For Render:
-- Web service start command: `gunicorn -w 1 -k gthread --threads 8 -b 0.0.0.0:$PORT main:app`
-- Background worker (optional Telegram bot): `python botsys.py`
-- Persist SQLite files on a persistent disk, or use managed PostgreSQL before scaling horizontally.
+The Telegram API ID, API hash and StringSession fields remain together inside `load_default_account()` in `main.py`, at their original positions. Previously embedded values are replaced with placeholders. No working Telegram user session is included. The bot/API can start without a default user session; accounts can be managed through the existing admin panel if needed.
 
-## Security notes
-- Never commit `.env`, Telegram session strings, bot tokens, API hashes or admin credentials.
-- Use HTTPS.
-- Restrict admin access.
-- Use a persistent database and backups in production.
-- This project does not include any credentials from the reference repository.
+## Security
+
+- The source `.env` from the supplied ZIP is intentionally excluded because it contained private configuration values.
+- Do not commit `.env`, `accounts_data.json`, database files, API hashes or session strings.
+- Revoke any tokens or sessions that were previously exposed.
+- External resolver bot identities, group identifiers, resolver API URL, supported-domain allowlist and resolver logic remain unchanged.
