@@ -1,18 +1,4 @@
-"""
-botsys.py — MYself_SINGH Telegram front-end for the Bypass API
-Developer: @MYself_SINGH
 
-What this adds on top of main.py
-  • Telegram bot: user sends a short link -> bot calls the local /bypass API -> returns the main link
-  • Footer "Developer: @MYself_SINGH" on every user-facing message
-  • Force-join: admin-managed channels, re-checked on EVERY request (new channels apply instantly)
-  • Referral system -> API keys   (5 refs = 7 days | 10 refs = 15 days | 20 refs = 1 month)
-  • API key gate on /bypass and /bypass/async  (key via ?key=, X-API-Key header or JSON body)
-  • "Buy / contact" button everywhere
-  • Premium in-bot admin panel with coloured buttons (Bot API button `style`)
-
-Only stdlib + requests (already a Flask dependency chain) are needed.
-"""
 import os
 import re
 import json
@@ -27,10 +13,10 @@ from concurrent.futures import ThreadPoolExecutor
 import requests
 
 # ═══════════════════════════ CONFIG ═══════════════════════════
-DB_PATH          = os.environ.get("BOT_DB", "MYself_SINGH_bot.db")
-DEV_TAG          = "@MYself_SINGH"
-DEV_URL          = "https://t.me/MYself_SINGH"
-CONTACT_USERNAME = os.environ.get("CONTACT_USERNAME", "MYself_SINGH").lstrip("@")
+DB_PATH          = os.environ.get("BOT_DB", "MYself_bot.db")
+DEV_TAG          = "@MY_SINGH2"
+DEV_URL          = "https://t.me/MY_SINGH2"
+CONTACT_USERNAME = os.environ.get("CONTACT_USERNAME", "MY_SINGH2").lstrip("@")
 CONTACT_URL      = f"https://t.me/{CONTACT_USERNAME}"
 DEFAULT_DAILY    = int(os.environ.get("API_DAILY_LIMIT", "500"))
 
@@ -45,7 +31,7 @@ FOOTER = f"\n\n━━━━━━━━━━━━━━━━━━\n👨‍�
 BOT_TOKEN    = ""
 BOT_ID       = 0
 BOT_USERNAME = ""
-BASE_URL     = "https://MYself_SINGH-link-bypassser.onrender.com "
+BASE_URL     = "https://bypass-cr7d.onrender.com"
 LOCAL_PORT   = 5000
 ADMIN_IDS    = set()
 
@@ -147,7 +133,7 @@ def upsert_user(frm, referred_by=None):
 # ── keys ────────────────────────────────────────────────────────
 def _new_key():
     h = secrets.token_hex(12).upper()
-    return f"EXO-{h[:8]}-{h[8:16]}-{h[16:]}"
+    return f"MYself-{h[:8]}-{h[8:16]}-{h[16:]}"
 
 
 def active_key(uid):
@@ -408,7 +394,7 @@ def menu_markup(uid):
 
 
 def screen_menu(uid, name):
-    text = (f"<b>⚡ MYself_SINGH BYPASS BOT</b>\n━━━━━━━━━━━━━━━━━━\n"
+    text = (f"<b>⚡ MYself_SINGH BOT</b>\n━━━━━━━━━━━━━━━━━━\n"
             f"Hey <b>{E(name or 'there')}</b> 👋\n\n"
             "Send me any <b>short link</b> and I'll return the <b>main link</b> instantly.\n\n"
             "<blockquote>🔗 Paste a link → ⚡ get the real URL\n"
@@ -664,7 +650,7 @@ def adm_add_channel(text):
         link = link_in
     else:
         try:
-            link = tg("createChatInviteLink", chat_id=chat["id"], name="MYself_SINGH Bot")["invite_link"]
+            link = tg("createChatInviteLink", chat_id=chat["id"], name="MYsels_Bot")["invite_link"]
         except TGError:
             raise ValueError("Private channel: send <code>-100ID https://t.me/+invite</code> together.")
     title = chat.get("title") or chat.get("username") or str(chat["id"])
@@ -1085,9 +1071,8 @@ def start_bot(port):
     """Called from main.py. Safe to call without a token (bot simply stays off)."""
     global BOT_TOKEN, BOT_ID, BOT_USERNAME, BASE_URL, LOCAL_PORT, ADMIN_IDS
     LOCAL_PORT = port
-    BASE_URL = (os.environ.get("BASE_URL") or os.environ.get("RENDER_EXTERNAL_URL") or f"http://localhost:{port}").strip().rstrip("/")
-    admin_raw = os.environ.get("ADMIN_ID", "").strip() or os.environ.get("ADMIN_IDS", "")
-    ADMIN_IDS = {int(x) for x in re.findall(r"-?\d+", admin_raw)}
+    BASE_URL = os.environ.get("BASE_URL", f"http://localhost:{port}").strip().rstrip("/")
+    ADMIN_IDS = {int(x) for x in re.findall(r"-?\d+", os.environ.get("ADMIN_IDS", ""))}
     BOT_TOKEN = os.environ.get("BOT_TOKEN", "").strip()
     if not BOT_TOKEN:
         print("⚠️  BOT_TOKEN not set — Telegram bot disabled (API stays up).", flush=True)

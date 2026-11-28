@@ -1,36 +1,4 @@
-"""
-MYself_SINGH DZHQ BYPASS API — MULTI-ACCOUNT + ADMIN PANEL + NICK BOT + ALEX API
-Developer: @MYself_SINGH
-Version: 3.0  (+ Telegram bot, force-join, referral API keys)
 
-Features:
-- Multi-account round-robin bypass
-- /admin panel (password: MYself_SINGH)
-- Add/Remove accounts
-- Update session string (no restart needed)
-- Pause/Resume per account or all
-- Live stats per account
-- NEVER CRASHES — even if default session fails!
-- PERSISTENCE FIX — accounts survive server restarts!
-- Nick_Bypass_Bot DM support (2-way race)
-- Alex Bypass API used as the primary URL resolver
-- Bot toggles (DZHQ / Nick / Alex on-off from admin panel)
-- DZHQ First Mode — DZHQ runs first; Nick only activates if DZHQ fails
-
-HOW TO RUN:
-  python bot.py
-  (packages install automatically on first run)
-
-SETUP:
-  Open /admin to add Telegram accounts if Telegram fallback is needed.
-
-BYPASS:
-  GET /bypass?link=YOUR_LINK
-"""
-
-# ══════════════════════════════════════════════════════════════
-#  SETUP — loads .env automatically
-# ══════════════════════════════════════════════════════════════
 import sys, os, subprocess
 
 def _load_dotenv(path=".env"):
@@ -41,9 +9,10 @@ def _load_dotenv(path=".env"):
         if not os.path.exists(example):
             with open(example, "w") as f:
                 f.write(
-                    "# Required setup: Telegram bot token and numeric admin Telegram user ID\n"
-                    "BOT_TOKEN=PASTE_BOT_TOKEN_HERE\n"
-                    "ADMIN_ID=123456789\n"
+                    "# Admin panel password (default: MYself_SINGH_ADMIN)\n"
+                    "ADMIN_PASSWORD=MYself_SINGH_ADMIN\n\n"
+                    "# Flask secret key\n"
+                    "SECRET_KEY=change_this_to_random_string\n"
                 )
             print(f"ℹ️  Created {example} — copy it to .env and fill your values\n")
         return
@@ -83,7 +52,7 @@ from datetime import datetime, timezone
 from functools import wraps
 
 # ==================== CONFIG ====================
-ADMIN_PASSWORD  = os.environ.get('ADMIN_PASSWORD') or secrets.token_urlsafe(12)
+ADMIN_PASSWORD  = 'MYself_SINGH_ADMIN'
 
 # Group 1 — DZHQ
 DZHQ_BOT        = "@DZHQ_BypassBot"
@@ -95,7 +64,7 @@ NICK_BOT        = "@Nick_Bypass_Bot"
 # Group 3 — Alex Bypass Bot (DM mode) — races against the Alex HTTP API
 ALEX_BOT        = "@alexbypassbot"
 
-DEVELOPER       = "@MYself_SINGH"
+DEVELOPER       = "@MY_SINGH2"
 PORT            = int(os.environ.get('PORT', 5000))
 SECRET_KEY      = (
     os.environ.get("SECRET_KEY")
@@ -213,7 +182,7 @@ def alex_bypass(link):
         target,
         headers={
             "Accept": "application/json",
-            "User-Agent": "MYself_SINGH_bypass-API/3.0",
+            "User-Agent": "MYself_SINGH-API/3.0",
         },
         method="GET",
     )
@@ -1315,7 +1284,7 @@ app = Flask(__name__)
 app.secret_key = SECRET_KEY
 app.json.sort_keys = False
 
-# ── MYself_SINGH bot system: API-key gate for /bypass (keys come from the Telegram bot) ──
+
 import botsys
 botsys.install_api_gate(
     app, DEVELOPER,
@@ -1341,7 +1310,7 @@ ADMIN_HTML = r"""<!DOCTYPE html>
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>MYself_SINGH Admin Panel</title>
+<title>MYself_LINK_BYPASS</title>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;900&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
 <style>
   *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -1468,7 +1437,7 @@ ADMIN_HTML = r"""<!DOCTYPE html>
 <div class="login-wrap" id="loginScreen">
   <div class="login-card">
     <div class="login-icon">🔐</div>
-    <div class="login-title">MYself_SINGH Admin</div>
+    <div class="login-title">MYself_SINGH_ONLY</div>
     <div class="login-sub">SECURE TERMINAL ACCESS</div>
     <form id="loginForm">
       <div class="form-group">
@@ -1484,7 +1453,7 @@ ADMIN_HTML = r"""<!DOCTYPE html>
 <div class="app" id="mainApp">
   <nav class="sidebar">
     <div class="sidebar-logo">
-      <div class="sidebar-logo-text">MYself_SINGH Admin</div>
+      <div class="sidebar-logo-text">MYself_SINGH_ONLY</div>
       <div class="sidebar-sub">BYPASS CONTROL</div>
     </div>
     <div class="sidebar-nav">
@@ -1750,7 +1719,7 @@ ADMIN_HTML = r"""<!DOCTYPE html>
 <div class="toast-container" id="toastContainer"></div>
 
 <script>
-const TOKEN_KEY = 'MYself_SINGH_admin_token';
+const TOKEN_KEY = 'MYself_admin_token';
 let token = localStorage.getItem(TOKEN_KEY) || '';
 let currentSessionAccId = null;
 let refreshTimer = null;
@@ -2259,7 +2228,7 @@ def public_status():
 
 HOME_HTML = """<!doctype html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>MYself_SINGH Bypass API — Status</title>
+<title>MYself_SINGH BYPASS STATUS </title>
 <style>
 :root{--bg:#0b0f17;--card:#131a26;--line:#1f2a3a;--txt:#e6edf7;--mut:#8b9bb4;--grn:#22c55e;--red:#ef4444;--amb:#f59e0b;--cyn:#22d3ee}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;padding:24px 16px}
@@ -2272,7 +2241,7 @@ HOME_HTML = """<!doctype html><html><head><meta charset="utf-8">
 .acc:last-child{border-bottom:0}.tag{font-size:.72rem;color:var(--mut);font-family:ui-monospace,monospace}
 code{background:#0f1621;border:1px solid var(--line);padding:2px 6px;border-radius:6px;color:var(--cyn)}
 </style></head><body><div class="wrap">
-<h1>⚡ MYself_SINGH Bypass API</h1><div class="mut" id="sub">Loading status…</div>
+<h1>MYself_SINGH BYPASS</h1><div class="mut" id="sub">Loading status…</div>
 <div class="grid">
  <div class="card"><div class="mut">API</div><div class="big" id="api">—</div></div>
  <div class="card"><div class="mut">Online accounts</div><div class="big" id="on">—</div></div>
@@ -2888,7 +2857,7 @@ if __name__ == '__main__':
 
     print(f"""
 {'='*58}
-  ✅ MYself_SINGH BYPASS API STARTED
+  ✅ MYself_SINGH_BYPASS
   ⚡ Bypass:   http://localhost:{PORT}/bypass?link=URL
   📊 Admin:    http://localhost:{PORT}/admin
   🔑 Password: {ADMIN_PASSWORD}
