@@ -2402,8 +2402,7 @@ def bypass_status(job_id):
     return jsonify(snapshot)
 
 
-@app.route('/bypass', methods=['GET', 'POST'])
-def bypass(link_override=None):
+def _bypass_primary(link_override=None):
     if request.method == 'GET':
         link = (request.args.get('link') or request.args.get('url') or '').strip()
     else:
@@ -2830,6 +2829,95 @@ def bypass(link_override=None):
         resp["batch"] = data
     return jsonify(resp)
 
+
+def _run_legacy_resolver_fallback(link):
+    """Use the original HTTP resolver only after the new resolver has failed."""
+    started = time.time()
+    try:
+        import importlib.util
+        legacy_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "resolver.py")
+        spec = importlib.util.spec_from_file_location("myself_legacy_resolver", legacy_path)
+        if spec is None or spec.loader is None:
+            raise RuntimeError("Could not load the legacy resolver module")
+        legacy = sys.modules.get("myself_legacy_resolver")
+        if legacy is None:
+            legacy = importlib.util.module_from_spec(spec)
+            sys.modules["myself_legacy_resolver"] = legacy
+            spec.loader.exec_module(legacy)
+        # Keep the old resolver bounded so the bot's HTTP caller can receive
+        # the completed fallback result instead of timing out mid-request.
+        legacy.TIMEOUT_SECONDS = min(float(getattr(legacy, "TIMEOUT_SECONDS", 25)), 15.0)
+        destination, content_type = legacy.resolve_with_priority(link)
+        if not isinstance(destination, str) or not destination.startswith(("http://", "https://")):
+            raise RuntimeError("Legacy resolver did not return a valid destination URL")
+        return {
+            "status": True,
+            "developer": DEVELOPER,
+            "response_ms": f"{int((time.time() - started) * 1000)}ms",
+            "source": "legacy_fallback",
+            "module": "resolver.py",
+            "account": "legacy_http",
+            "url": destination,
+            "links": {"original": link, "bypassed": destination},
+            "content_type": content_type,
+            "fallback": True,
+        }, None
+    except Exception as exc:
+        logging.exception("Legacy resolver fallback failed")
+        return None, f"{type(exc).__name__}: {exc}"
+
+
+@app.route('/bypass', methods=['GET', 'POST'])
+def bypass(link_override=None):
+    """Primary new resolver, then legacy resolver fallback on any unsuccessful result."""
+    try:
+        primary_response = _bypass_primary(link_override=link_override)
+        response_obj = app.make_response(primary_response)
+    except Exception as exc:
+        logging.exception("Primary resolver crashed; attempting legacy fallback")
+        response_obj = app.make_response((
+            jsonify({"status": False, "developer": DEVELOPER,
+                     "message": f"Primary resolver crashed: {type(exc).__name__}"}),
+            500,
+        ))
+        primary_response = response_obj
+    payload = response_obj.get_json(silent=True)
+    if isinstance(payload, dict) and payload.get("status") is True:
+        return primary_response
+
+    if link_override is not None:
+        link = str(link_override).strip()
+    elif request.method == "GET":
+        link = (request.args.get("link") or request.args.get("url") or "").strip()
+    else:
+        body = request.get_json(silent=True) or {}
+        link = (body.get("link") or body.get("url") or "").strip()
+    if not link:
+        return primary_response
+    if not link.startswith(("http://", "https://")):
+        link = "https://" + link
+
+    job_id = request.headers.get("X-Bypass-Job-Id")
+    primary_reason = (payload or {}).get("message") or f"Primary resolver HTTP {response_obj.status_code}"
+    _flow_update(job_id, "processing", f"Primary resolver failed: {primary_reason}; trying legacy fallback")
+    fallback_payload, fallback_error = _run_legacy_resolver_fallback(link)
+    if fallback_payload:
+        _flow_update(
+            job_id, "success", "Bypass successful using legacy fallback",
+            source="legacy_fallback", url=fallback_payload["url"],
+            result=fallback_payload,
+        )
+        return jsonify(fallback_payload)
+    combined = dict(payload or {})
+    combined["status"] = False
+    combined["message"] = (
+        f"Primary resolver failed: {primary_reason}. "
+        f"Legacy resolver fallback also failed: {fallback_error or 'unknown error'}"
+    )
+    combined["primary_error"] = primary_reason
+    combined["fallback_error"] = fallback_error or "unknown error"
+    _flow_update(job_id, "failed", combined["message"], result=combined)
+    return jsonify(combined), response_obj.status_code
 
 
 # ==================== FLASK SERVER ====================

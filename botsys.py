@@ -278,6 +278,84 @@ def show(cid, mid, text, markup=None):
     return send(cid, text, markup)
 
 
+# Legacy presentation copied from the original resolver bot.
+LEGACY_WELCOME_IMAGE = "https://i.ibb.co/m5z9k5gN/file-00000000f12071fa8b8a18fc6b32d937.png"
+LEGACY_IMAGE_REPOS = {
+    "casual": "https://api.github.com/repos/MYselfSINGH-2006/Casual-image",
+    "error": "https://api.github.com/repos/MYselfSINGH-2006/Error-image",
+    "admin": "https://api.github.com/repos/MYselfSINGH-2006/Admin-image",
+}
+LEGACY_IMAGES = {"casual": [], "error": [], "admin": []}
+
+
+def _legacy_font_mix(value):
+    if not isinstance(value, str):
+        return value
+    styles = ((0x1D400, 0x1D41A), (0x1D5D4, 0x1D5EE), (0x1D608, 0x1D622))
+    protected = re.compile(r'(<[^>]+>|https?://[^\s<>]+|\b\w+@\w+\.\w+\b)', re.I)
+    parts, idx, in_code, out = protected.split(value), 0, False, []
+    def convert(word, style):
+        upper, lower = styles[style]
+        return ''.join(chr(upper + ord(c)-65) if 'A' <= c <= 'Z' else chr(lower + ord(c)-97) if 'a' <= c <= 'z' else c for c in word)
+    for part in parts:
+        if not part: continue
+        if part.startswith("<") and part.endswith(">"):
+            tag=part.lower()
+            if tag.startswith(("<code","<pre")): in_code=True
+            elif tag.startswith(("</code","</pre")): in_code=False
+            out.append(part)
+        elif in_code or part.startswith(("http://","https://")):
+            out.append(part)
+        else:
+            def sub(m):
+                nonlocal idx
+                v=convert(m.group(0),idx%3); idx+=1; return v
+            out.append(re.sub(r"[A-Za-z]+",sub,part))
+    return ''.join(out)
+
+
+def _load_legacy_images():
+    headers={"Accept":"application/vnd.github+json","User-Agent":"MYself-SINGH-Bot"}
+    for category,api in LEGACY_IMAGE_REPOS.items():
+        found=[]
+        try:
+            meta=requests.get(api,headers=headers,timeout=8)
+            if meta.ok:
+                branch=meta.json().get("default_branch","main")
+                tree=requests.get(api+f"/git/trees/{branch}?recursive=1",headers=headers,timeout=10)
+                if tree.ok:
+                    from urllib.parse import quote
+                    repo=api.split("/repos/",1)[1]
+                    for item in tree.json().get("tree",[]):
+                        path=str(item.get("path",""))
+                        if path.lower().endswith((".png",".jpg",".jpeg",".webp")) and not path.startswith("."):
+                            found.append(f"https://raw.githubusercontent.com/{repo}/{branch}/{quote(path,safe='/')}")
+        except Exception as exc:
+            print(f"[Bot] Legacy image stack {category} unavailable: {type(exc).__name__}",flush=True)
+        LEGACY_IMAGES[category]=list(dict.fromkeys(found))
+    print("[Bot] Legacy image stacks loaded: "+", ".join(f"{k}={len(v)}" for k,v in LEGACY_IMAGES.items()),flush=True)
+
+
+def send_legacy(cid,text,markup=None,category="casual"):
+    styled=_legacy_font_mix(text)
+    import random
+    images=LEGACY_IMAGES.get(category,[]) or LEGACY_IMAGES.get("casual",[])
+    photo=LEGACY_WELCOME_IMAGE if category=="welcome" or not images else random.choice(images)
+    if photo and len(styled)<=1024:
+        params={"chat_id":cid,"photo":photo,"caption":styled,"parse_mode":"HTML"}
+        if markup: params["reply_markup"]=markup
+        try: return tg("sendPhoto",**params)
+        except TGError as exc: print(f"[Bot] Legacy photo failed; text fallback: {exc.desc}",flush=True)
+    return send(cid,styled,markup)
+
+
+def show_legacy(cid,mid,text,markup=None,category="casual"):
+    if mid:
+        try: tg("deleteMessage",chat_id=cid,message_id=mid)
+        except TGError: pass
+    return send_legacy(cid,text,markup,category)
+
+
 def B(text, cb=None, url=None, style=None, copy_text=None):
     b = {"text": text}
     if url:
@@ -339,7 +417,7 @@ def join_prompt(cid, mid, miss):
             rows.append([B(f"📢 Join {c['title'] or 'Channel'}", url=c["link"], style=styles[i % 2])])
     rows.append([B("✅ Verify", cb="verify", style="success")])
     rows.append([B("💎 Buy Premium", url=CONTACT_URL, style="danger")])
-    show(cid, mid, text, KB(*rows))
+    show_legacy(cid, mid, text, KB(*rows), category="casual")
 
 
 def gate(uid, cid, mid=None, pending=None):
@@ -384,9 +462,11 @@ def fmt_exp(ts):
 
 def menu_markup(uid):
     rows = [
-        [B("🔗 How to Bypass", cb="howto", style="primary"), B("🎁 Refer & Earn", cb="refer", style="success")],
-        [B("🔑 My API Key", cb="mykey", style="primary"), B("📖 API Guide", cb="docs", style="primary")],
-        [B("💎 Buy Premium", url=CONTACT_URL, style="danger"), B("👨‍💻 Developer", url=DEV_URL, style="success")],
+        [B("💎 Premium & Credits", cb="menu_premium", style="primary")],
+        [B("🎁 Invite Friends", cb="menu_invite", style="success")],
+        [B("👥 Community", cb="menu_community", style="primary")],
+        [B("📊 My Credits", cb="my_credits", style="primary"), B("❓ Help", cb="help", style="primary")],
+        [B("🔑 My API Key", cb="mykey", style="success"), B("📖 API Guide", cb="docs", style="primary")],
     ]
     if uid in ADMIN_IDS:
         rows.append([B("🛡️ Admin Panel", cb="adm:home", style="danger")])
@@ -394,20 +474,24 @@ def menu_markup(uid):
 
 
 def screen_menu(uid, name):
-    text = (f"<b>⚡ MYself_SINGH BOT</b>\n━━━━━━━━━━━━━━━━━━\n"
-            f"Hey <b>{E(name or 'there')}</b> 👋\n\n"
-            "Send me any <b>short link</b> and I'll return the <b>main link</b> instantly.\n\n"
-            "<blockquote>🔗 Paste a link → ⚡ get the real URL\n"
-            "🎁 Refer friends → 🔑 free API key\n"
-            f"💎 Need more? Message {E('@' + CONTACT_USERNAME)}</blockquote>" + FOOTER)
+    text = ("Welcome to the bot made by <b>MYself_SINGH</b>!\n\n"
+            "🔗 Send a link and I'll try to fetch and verify its real destination.\n"
+            "✅ Successful verified fetch: returns the resolved destination.\n"
+            "❌ Failed fetch: automatically tries the original resolver as fallback.\n\n"
+            "Use the menu below to view your account, invite friends, or explore premium.\n"
+            f"Your user ID: <code>{uid}</code>\n"
+            "<i>STAY CONNECTED WITH OFFICIAL CHANNEL GIVEAWAY OF FREE CREDITS 🤗</i>" + FOOTER)
     return text, menu_markup(uid)
 
 
 def screen_howto(uid):
-    text = ("<b>🔗 HOW TO BYPASS</b>\n━━━━━━━━━━━━━━━━━━\n"
-            "1️⃣ Copy a short link\n2️⃣ Paste it here\n3️⃣ Get the main link in seconds\n\n"
-            "<blockquote>Join all required channels first, otherwise the bot will ask you to.</blockquote>" + FOOTER)
-    return text, KB([B("🔙 Back", cb="menu", style="primary")])
+    text = ("🔗 <b>How to use</b>\nSend an HTTP/HTTPS link. The new resolver is tried first; "
+            "if it cannot resolve the link, the original resolver is tried automatically.\n\n"
+            "📲 <b>After fetching a link</b>\n"
+            "~Open the link\n~Click \"Try again\"\n~Wait for 3 sec\n~Close ur browser\n~Open link again\n~ENJOY 🤗\n\n"
+            "❌ A failed attempt does not count as a successful bypass.\n"
+            "Commands: /start /menu /help /refer /key /api" + FOOTER)
+    return text, KB([B("⬅️ Back", cb="menu", style="primary")])
 
 
 def screen_refer(uid):
@@ -485,6 +569,23 @@ def screen_key(uid):
         [B("💎 Upgrade", url=CONTACT_URL, style="danger"), B("🔙 Back", cb="menu", style="primary")])
 
 
+def screen_account(uid):
+    u = get_user(uid)
+    key = active_key(uid)
+    points = u["ref_points"] if u else 0
+    total = u["total_refs"] if u else 0
+    key_status = f"Active until <b>{fmt_exp(key['expires_at'])}</b>" if key else "No active API key"
+    text = ("🪙 <b>Your account</b>\n━━━━━━━━━━━━━━━━━━\n"
+            f"👥 Total referrals: <b>{total}</b>\n"
+            f"⭐ Referral points: <b>{points}</b>\n"
+            f"🔑 API key: {key_status}\n\n"
+            "Referral points can be exchanged for API-key plans." + FOOTER)
+    return text, KB(
+        [B("🎁 Refer & Earn", cb="menu_invite", style="success")],
+        [B("🔑 My API Key", cb="mykey", style="primary")],
+        [B("🔙 Back", cb="menu", style="danger")])
+
+
 def key_card(key, exp, label=""):
     text = ("<b>🎉 API KEY READY!</b>\n━━━━━━━━━━━━━━━━━━\n"
             f"<code>{key}</code>\n\n"
@@ -504,7 +605,7 @@ _inflight_lock = threading.Lock()
 def call_bypass(link):
     try:
         r = requests.get(f"http://127.0.0.1:{LOCAL_PORT}/bypass", params={"link": link},
-                         headers={"X-Internal-Token": INTERNAL_TOKEN}, timeout=150)
+                         headers={"X-Internal-Token": INTERNAL_TOKEN}, timeout=300)
         return r.json(), None
     except Exception as e:
         return None, f"API unreachable ({type(e).__name__})"
@@ -519,16 +620,18 @@ def handle_link(uid, cid, link):
             return
         _inflight.add(uid)
     try:
-        wait = send(cid, "<b>⏳ BYPASSING…</b>\n<blockquote>Hang tight, resolving your link ⚡</blockquote>" + FOOTER)
+        wait = send_legacy(cid, "🔎 Fetching and verifying the destination…\n\n⏳ Please wait while the resolver checks your link." + FOOTER, category="casual")
         mid = wait["message_id"] if wait else None
         data, err = call_bypass(link)
         buy_row = [B("💎 Buy Premium", url=CONTACT_URL, style="danger"), B("👨‍💻 Developer", url=DEV_URL, style="primary")]
         ok = bool(data) and data.get("status") is True
         if not ok:
             reason = err or (data or {}).get("message") or "All bypass bots failed"
-            text = (f"<b>❌ BYPASS FAILED</b>\n━━━━━━━━━━━━━━━━━━\n<blockquote>{E(str(reason))}</blockquote>\n"
-                    "Try again in a moment or send a different link." + FOOTER)
-            show(cid, mid, text, KB(buy_row))
+            text = (f"❌ <b>Fetch failed</b>\n\n{E(str(reason))}\n\n"
+                    "🪙 No credit deducted. Please try again or send a different link." + FOOTER)
+            show_legacy(cid, mid, text, KB(
+                [B("🔄 Try again", cb="help", style="primary"), B("🏠 Menu", cb="menu", style="success")],
+                buy_row), category="error")
             return
         links = data.get("links") or {}
         main = data.get("url") or links.get("bypassed") or ""
@@ -541,19 +644,23 @@ def handle_link(uid, cid, link):
         fileline = ""
         if f.get("name") or f.get("size"):
             fileline = f"\n📁 <b>{E(str(f.get('name', '')))}</b> {E(str(f.get('size', '')))}"
-        text = ("<b>✅ BYPASS SUCCESSFUL</b>\n━━━━━━━━━━━━━━━━━━\n"
+        text = ("✅ <b>Destination fetched and verified</b>\n\n"
+                "⚠️ <b>Follow these steps to open the link:</b>\n"
+                "~Open the link\n~Click \"Try again\"\n~Wait for 3 sec\n~Close ur browser\n~Open link again\n~ENJOY 🤗\n\n"
                 f"🔗 <b>Original</b>\n<code>{E(link)}</code>\n\n"
                 f"🎯 <b>Main Link</b>\n<code>{E(main)}</code>{fileline}\n"
                 + ("\n" + "\n\n".join(extras) + "\n" if extras else "") +
-                f"\n⚡ <i>Resolved in {E(str(data.get('response_ms', '—')))}</i>" + FOOTER)
+                f"\n⚡ <i>Resolved in {E(str(data.get('response_ms', '—')))}</i>" +
+                ("\n🛟 <i>Legacy resolver fallback was used.</i>" if data.get("fallback") else "") + FOOTER)
         rows = []
         if main.startswith(("http://", "https://")) and len(main) < 2000:
-            r1 = [B("🌐 Open Link", url=main, style="success")]
+            r1 = [B("🔗 Open destination", url=main, style="success")]
             if len(main) <= 256:
                 r1.append(B("📋 Copy", copy_text=main, style="primary"))
             rows.append(r1)
+        rows.append([B("🏠 Menu", cb="menu", style="primary")])
         rows.append(buy_row)
-        show(cid, mid, text, KB(*rows))
+        show_legacy(cid, mid, text, KB(*rows), category="casual")
         q("UPDATE users SET bypass_count=bypass_count+1 WHERE id=?", (uid,))
     finally:
         with _inflight_lock:
@@ -926,22 +1033,26 @@ def on_message(m):
                 return
             admin_state.pop(uid, None)
             return send(cid, *adm_home())
-        if cmd == "/buy":
+        if cmd in ("/buy", "/price"):
             return send(cid, "<b>💎 BUY PREMIUM</b>\n━━━━━━━━━━━━━━━━━━\nHigher limits, instant keys or custom plans?\n"
                         f"📩 Message <b>{E('@' + CONTACT_USERNAME)}</b> to buy." + FOOTER,
                         KB([B("💬 Message to Buy", url=CONTACT_URL, style="success")]))
+        if cmd == "/start":
+            return send_legacy(cid, *screen_menu(uid, frm.get("first_name")), category="welcome")
         if not gate(uid, cid):
             return
-        if cmd in ("/start", "/menu", "/help"):
+        if cmd in ("/menu", "/help"):
             try_count_referral(uid)
-            return send(cid, *screen_menu(uid, frm.get("first_name")))
-        if cmd == "/refer":
-            return send(cid, *screen_refer(uid))
+            return send_legacy(cid, *screen_menu(uid, frm.get("first_name")), category="welcome")
+        if cmd in ("/refer", "/referral"):
+            return send_legacy(cid, *screen_refer(uid), category="admin")
         if cmd in ("/key", "/mykey"):
             return send(cid, *screen_key(uid))
+        if cmd == "/credits":
+            return send_legacy(cid, *screen_account(uid), category="admin")
         if cmd in ("/api", "/docs"):
             return send(cid, *screen_docs(uid))
-        return send(cid, *screen_menu(uid, frm.get("first_name")))
+        return send_legacy(cid, *screen_menu(uid, frm.get("first_name")), category="welcome")
 
     if uid in ADMIN_IDS and uid in admin_state:
         return on_admin_input(uid, cid, text)
@@ -999,7 +1110,7 @@ def on_callback(cq):
         if link:
             show(cid, mid, "<b>✅ VERIFIED</b>\nProcessing your link…" + FOOTER)
             return handle_link(uid, cid, link)
-        return show(cid, mid, *screen_menu(uid, cq["from"].get("first_name")))
+        return show_legacy(cid, mid, *screen_menu(uid, cq["from"].get("first_name")), category="welcome")
 
     if not data.startswith("claim:"):
         ack()
@@ -1008,11 +1119,35 @@ def on_callback(cq):
     if not gate(uid, cid, mid):
         return ack()
     if data == "menu":
-        return show(cid, mid, *screen_menu(uid, cq["from"].get("first_name")))
+        return show_legacy(cid, mid, *screen_menu(uid, cq["from"].get("first_name")), category="welcome")
+    if data == "menu_premium":
+        text = ("💎 <b>Premium & Credits</b>\n\nThere are 2 ways to access more service: referral rewards and paid plans. "
+                "For premium or custom access, contact support." + FOOTER)
+        return show_legacy(cid, mid, text, KB(
+            [B("🆓 Free — Refer & Earn", cb="menu_invite", style="success")],
+            [B("💎 Buy Premium / Credits", url=CONTACT_URL, style="danger")],
+            [B("⬅️ Back", cb="menu", style="primary")]), category="admin")
+    if data == "menu_invite":
+        return show_legacy(cid, mid, *screen_refer(uid), category="admin")
+    if data == "menu_community":
+        text = ("👥 <b>Community</b>\n\nJoin our community and stay connected with updates and announcements." + FOOTER)
+        return show_legacy(cid, mid, text, KB(
+            [B("🌐 Open Community", url="https://t.me/Friendshhipgroup", style="success")],
+            [B("⬅️ Back", cb="menu", style="primary")]), category="admin")
+    if data == "my_credits":
+        return show_legacy(cid, mid, *screen_account(uid), category="admin")
+    if data == "help":
+        return show_legacy(cid, mid, *screen_howto(uid), category="casual")
+    if data == "menu_free":
+        return show_legacy(cid, mid, *screen_refer(uid), category="admin")
+    if data == "menu_paid":
+        return show_legacy(cid, mid, "<b>💎 PREMIUM</b>\n\nTo purchase premium or credits, contact support." + FOOTER,
+                           KB([B("🛒 Buy Premium / Credits", url=CONTACT_URL, style="success")],
+                              [B("⬅️ Back", cb="menu_premium", style="primary")]), category="admin")
     if data == "howto":
-        return show(cid, mid, *screen_howto(uid))
+        return show_legacy(cid, mid, *screen_howto(uid), category="casual")
     if data == "refer":
-        return show(cid, mid, *screen_refer(uid))
+        return show_legacy(cid, mid, *screen_refer(uid), category="admin")
     if data == "mykey":
         return show(cid, mid, *screen_key(uid))
     if data == "docs":
@@ -1027,7 +1162,7 @@ def on_callback(cq):
             return ack()
         if not res:
             ack("Not enough referral points", True)
-            return show(cid, mid, *screen_refer(uid))
+            return show_legacy(cid, mid, *screen_refer(uid), category="admin")
         ack("🎉 Key unlocked!")
         key, exp = res
         return show(cid, mid, *key_card(key, exp, PLANS[idx][2]))
@@ -1083,6 +1218,7 @@ def start_bot(port):
         print(f"⚠️  Bot token rejected: {e.desc}", flush=True)
         return False
     BOT_ID, BOT_USERNAME = me["id"], me.get("username", "")
+    _load_legacy_images()
     if not ADMIN_IDS:
         print("⚠️  ADMIN_IDS empty — nobody can open the bot admin panel.", flush=True)
     threading.Thread(target=_poll_loop, daemon=True, name="tg-poll").start()
